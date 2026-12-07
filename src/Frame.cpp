@@ -2,7 +2,6 @@
 #include <Arduino.h>
 #include <Timer.h>
 #include <Wire.h>
-#include <LiquidCrystal_I2C.h>
 
 #define FRAME_TIME 20               // FPS = 1000 / FRAME_TIME
 #define BUTTON_TIMEOUT 100          // 100ms
@@ -11,18 +10,7 @@
 #define COIN_PULSE_CHECK_TIME 5     // Short checking interval while we're expecting a pulse
 #define COIN_PULSE_CHECK_TIMEOUT 30 // Longer checking timeout after we detected a pulse
 #define COIN_PULSE_TIMEOUT 200      // Timeout after pulse was discovered
-#define DISPLAY_UPDATE_TIME 200     // Display update time
-#define EL_EFFECT_TIME 100          // EL channels effect frame time
 
-#define EL_CHANNEL_A 2        // This is also an interrupt pin.
-#define EL_CHANNEL_B 3
-#define EL_CHANNEL_C 4
-#define EL_CHANNEL_D 5
-#define EL_CHANNEL_E 6
-#define EL_CHANNEL_F 7
-#define EL_CHANNEL_G 8
-#define EL_CHANNEL_H 9
-#define EL_CHANNELS 8
 #define LED_STATUS 10         // El Escudo Dos LED
 #define PIN_PUMP 11           // Relays for vending
 #define PIN_VALVE 12          // -||-
@@ -40,13 +28,6 @@ namespace frame {
 
     uint32_t statusBlinkTime = BLINK_TIME_DEFAULT;
     uint32_t choreography = 0;
-    uint8_t elChannels[EL_CHANNELS] = {EL_CHANNEL_A, EL_CHANNEL_B, EL_CHANNEL_C, EL_CHANNEL_D,
-                                       EL_CHANNEL_E, EL_CHANNEL_F, EL_CHANNEL_G, EL_CHANNEL_H};
-
-    LiquidCrystal_I2C *lcd;
-    uint32_t lcdFrame = 0;
-    String countingAnimation[6]{"[   ", " _  ", "  _ ", "   ]", "  _ ", " _  "};
-    byte euro[8] = {B00110, B01001, B11100, B01000, B11100, B01001, B00110,};
 
     volatile uint32_t balance = 0;     // $$$
     volatile uint32_t pulseTime = 0;   // The timestamp, the last coin impulse was received.
@@ -59,12 +40,6 @@ namespace frame {
     // ---------------------------------------------------------------------------------------------------------------------------
 
     void setupPins() {
-      // Initialize the El Escudo channels A to F (2-9).
-      for (uint8_t i = 0; i < EL_CHANNELS; i++) {
-        pinMode(elChannels[i], OUTPUT);
-      }
-      setAllChannels(false);
-
       pinMode(LED_STATUS, OUTPUT);
       pinMode(PIN_PUMP, OUTPUT);
       pinMode(PIN_VALVE, OUTPUT);
@@ -78,14 +53,6 @@ namespace frame {
       digitalWrite(PIN_BUTTON_LED, LOW);
     }
 
-    void setupDisplay() {
-      lcd = new LiquidCrystal_I2C(0x27, 16, 2);
-      lcd->init();
-      lcd->createChar(0, euro);
-      lcd->backlight();
-      updateDisplay();
-    }
-
     void setupSerial() {
       Serial.begin(115200);
       Serial.println(F("\nUnrest In Peace - Roboexotica 2026"));
@@ -94,14 +61,12 @@ namespace frame {
     void setupInterrupts() {
 #ifdef COCKTAIL_PRICE
       // Removed, because Arduino Uno doesn't have any spare interrupt pins left. (Because pins 2 & 3 are occupied by EL Escudo header.)
-//      attachInterrupt(digitalPinToInterrupt(PIN_COIN_PULSE), onCoinPulse, FALLING);
+      // attachInterrupt(digitalPinToInterrupt(PIN_COIN_PULSE), onCoinPulse, FALLING);
 #endif
     }
 
     void setupTimers() {
       Timer.setInterval(onTick, FRAME_TIME, -1, 100);
-      Timer.setInterval(onUpdateDisplay, DISPLAY_UPDATE_TIME, -1);
-      Timer.setInterval(onElEffect, EL_EFFECT_TIME, -1);
 #ifdef COCKTAIL_PRICE
       // Start coin pulse checking if COCKTAIL_PRICE (and therefore monetization) is set.
       Timer.setTimeout(reinterpret_cast<TimerCallback1>(onCheckCoinPulse), (uintptr_t) true, COIN_PULSE_CHECK_TIME);
@@ -110,7 +75,6 @@ namespace frame {
 
     void setup() {
       setupPins();
-      setupDisplay();
       setupSerial();
       setupInterrupts();
       setupTimers();
@@ -152,13 +116,11 @@ namespace frame {
         if (pulseTime + COIN_PULSE_TIMEOUT < now) {
           pulseTime = 0;
           counting = false;
-          updateDisplay();
         }
       } else {
         // Else, we wait for pulseTime to be set.
         if (pulseTime) {
           counting = true;
-          updateDisplay();
         }
       }
     }
@@ -177,7 +139,6 @@ namespace frame {
           Timer.setTimeout(reinterpret_cast<TimerCallback1>(setPumping), (uintptr_t) false, 1000);
           Timer.setTimeout(reinterpret_cast<TimerCallback1>(setDispensing), (uintptr_t) false, 2000);
           Timer.setTimeout(reinterpret_cast<TimerCallback1>(setDispenseEffect), (uintptr_t) false, 3000);
-          updateDisplay();
         }
       } else {
         // Do stuff on button down
@@ -293,63 +254,4 @@ namespace frame {
     void setDispenseEffect(bool active) {
       dispenseEffect = active;
     }
-
-    void setAllChannels(bool active) {
-      // Set all EL channels to 'active'.
-      for (uint8_t i = 0; i < EL_CHANNELS; i++) {
-        digitalWrite(elChannels[i], active);
-      }
-    }
-
-    // Display
-    // ---------------------------------------------------------------------------------------------------------------------------
-    void updateDisplay() {
-      lcd->setCursor(0, 0);
-      lcd->print(F(" Cocktail Frame "));
-      lcd->setCursor(0, 1);
-      if (balance) {
-        char buffer[20];
-        sprintf(buffer, "Balance: %lu,%02lu", balance / 100, balance % 100);
-        lcd->print(buffer);
-        lcd->write((byte) 0);   // € sign
-        lcd->print(" ");
-      } else {
-        lcd->println(F("Roboexotica Crew"));
-      }
-      lcd->flush();
-    }
-
-    void onUpdateDisplay() {
-      if (counting) {
-        lcd->setCursor(0, 1);
-        lcd->print(F("Balance: "));
-        lcd->print(countingAnimation[lcdFrame % 6]);
-        lcd->print("    "); // 5 more spaces to clear the screen
-        lcd->flush();
-      }
-      lcdFrame++;
-    }
-
-
-    // Light show
-    // ---------------------------------------------------------------------------------------------------------------------------
-
-    /**
-     * A rudimentary light show by switching on 1 EL channel at a time.
-     */
-    void onElEffect() {
-      if (dispenseEffect) {
-        for (uint8_t i = 0; i < EL_CHANNELS; i++) {
-          // Blink every second channel.
-          digitalWrite(elChannels[i], (choreography + i) % 2);
-        }
-      } else {
-        for (uint8_t i = 0; i < EL_CHANNELS; i++) {
-          // Cycle through all channels
-          digitalWrite(elChannels[i], i == choreography % EL_CHANNELS);
-        }
-      }
-      choreography++;
-    }
-
 } // frame
