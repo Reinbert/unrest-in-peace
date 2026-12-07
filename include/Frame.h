@@ -1,14 +1,7 @@
 #ifndef COCKTAIL_FRAME_FRAME_H
 #define COCKTAIL_FRAME_FRAME_H
 
-#ifdef BUILD_ENV
-// PlatformIO only
-#include "Timer.h"
-#else
-// Arduino IDE can't find "Timer.h". Maybe it can find "../lib/Timer.h"?
-#include "../lib/Timer.h"
-#endif
-
+#include <stdint.h>
 
 namespace frame {
 
