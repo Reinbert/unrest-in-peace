@@ -1,4 +1,4 @@
-# cocktail-frame
+# Unrest In Peace
 This project is an attempt to revive [Roboexotica](http://roboexotica.at/)'s cocktail frame for its 25<sup>th</sup> anniversary in Q4 2023.
 Originally, it was built some 10+ years ago by Ryan Finnigan in a self-inflicted multi-day hackathon at [Metalab](https://metalab.at/) for that year's Roboexotica. The cocktail frame was last exhibited in 2015.
 

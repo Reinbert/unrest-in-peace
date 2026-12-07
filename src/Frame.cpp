@@ -88,7 +88,7 @@ namespace frame {
 
     void setupSerial() {
       Serial.begin(115200);
-      Serial.println(F("\nCocktail Frame - Roboexotica 2023"));
+      Serial.println(F("\nUnrest In Peace - Roboexotica 2026"));
     }
 
     void setupInterrupts() {
