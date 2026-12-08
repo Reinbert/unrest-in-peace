@@ -129,7 +129,16 @@ namespace frame {
       pulseTime = 0;
       counting = false;
       exchangeCredits();
-      // Serial.println(F("counting: false"));
+
+      Serial.print(F("Credits: "));
+      Serial.print(credits);
+      Serial.print(F(", Balance: "));
+      Serial.print(balance);
+      Serial.print(F(", Price: "));
+      Serial.print(COCKTAIL_CREDIT_PRICE);
+      Serial.print(F(" / "));
+      Serial.println(COCKTAIL_PRICE);
+
     } else if (!counting && pulseTime) {
       // Else, we check if pulseTime is set and enable counting.
       counting = true;
@@ -219,11 +228,6 @@ namespace frame {
    * Try to deduct 'price' from balance and return outcome.
    */
   bool deductBalance(uint32_t price) {
-    Serial.print(F("Checking balance: "));
-    Serial.print(balance);
-    Serial.print(F(" / "));
-    Serial.println(price);
-
     // Hopefully, this will not interfere with the interrupt increasing the balance.
     bool value = balance >= price;
     if (value && price) {
@@ -231,7 +235,6 @@ namespace frame {
     }
     return value;
   }
-
 
   /**
    * Exchange balance for credits.
@@ -256,14 +259,14 @@ namespace frame {
     valveActive = active;
     digitalWrite(PIN_VALVE, !active);   // Relays are active low
     statusBlinkTime = active ? BLINK_TIME_DISPENSING : BLINK_TIME_DEFAULT;
-    Serial.print(F("Dispensing: "));
+    Serial.print(F("Valve: "));
     Serial.println(active ? F("start") : F("end"));
   }
 
   void setPump(bool active) {
     pumpActive = active;
     digitalWrite(PIN_PUMP, !active);   // Relays are active low
-    Serial.print(F("Pumping: "));
+    Serial.print(F("Pump: "));
     Serial.println(active ? F("start") : F("end"));
   }
 } // frame
