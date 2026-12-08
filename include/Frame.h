@@ -8,6 +8,7 @@ namespace frame {
   void loop();
 
   void onStatus(bool value);
+  void onBlinkCandle();
   void onTick();
   void onButton(bool state);
   void onCheckCoinPulse(bool state);
@@ -16,10 +17,9 @@ namespace frame {
   bool checkBalance();
   bool deductBalance();
 
-  void setDispensing(bool active);
-  void setPumping(bool active);
+  void setValve(bool active);
+  void setPump(bool active);
   void setAllChannels(bool active);
-  void setDispenseEffect(bool active);
 } // frame
 
 #endif //COCKTAIL_FRAME_FRAME_H

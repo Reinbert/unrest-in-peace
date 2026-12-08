@@ -7,6 +7,7 @@
 #define BUTTON_TIMEOUT (100)          // 100ms
 #define BLINK_TIME_DEFAULT (500)      // 2 different blink times depending on dispensing status
 #define BLINK_TIME_DISPENSING (200)
+#define BLINK_TIME_CANDLE (200)       // Candle blinks during coin counting.
 
 #define USE_INTERRUPT (1)             // 1 = use interrupt, 0 = use timer
 #define COIN_PULSE_CHECK_TIME (5)     // Short checking interval while we're expecting a pulse
@@ -16,10 +17,12 @@
 #define PIN_STATUS_LED (13)           // Also available as LED_BUILTIN
 #define PIN_PUMP (11)                 // Relays for vending
 #define PIN_VALVE (12)                // -||-
+#define PIN_MAGLOCK (10)              // -||-
+#define PIN_CANDLE_LED (8)            // Displays status of machine to customers. OFF = idle, ON = ready, blinking = counting.
 
-#define PIN_BUTTON_LED (8)            //
 #define PIN_BUTTON (4)                // Button 'up' starts dispensing if there's enough money in 'balance' (or COCKTAIL_PRICE is undefined).
-#define PIN_COIN_PULSE (2)            // A pulse occurred, if pin switches from HIGH to LOW,
+#define PIN_COIN_PULSE (2)            // A pulse occurred, if pin switches from HIGH to LOW.
+#define PIN_REED_SWITCH (3)           // Reed switch detects close state of door.
 
 #define COCKTAIL_PRICE (400)          // In cents.
 #define COIN_PULSE_VALUE (10)         // Each pulse from the coin acceptor is worth that many cents.
@@ -30,10 +33,10 @@ namespace frame {
 
   volatile uint32_t balance = 0;     // $$$
   volatile uint32_t pulseTime = 0;   // The timestamp, the last coin impulse was received.
-  bool dispensing = false;
-  bool pumping = false;
+  bool valveActive = false;
+  bool pumpActive = false;
   bool counting = false;
-  bool dispenseEffect = false;
+  bool candleBlink = false;
 
   // Static Functions
   // ---------------------------------------------------------------------------------------------------------------------------
@@ -42,14 +45,15 @@ namespace frame {
     pinMode(PIN_STATUS_LED, OUTPUT);
     pinMode(PIN_PUMP, OUTPUT);
     pinMode(PIN_VALVE, OUTPUT);
-    pinMode(PIN_BUTTON_LED, OUTPUT);
+    pinMode(PIN_MAGLOCK, OUTPUT);
+    pinMode(PIN_CANDLE_LED, OUTPUT);
     pinMode(PIN_BUTTON, INPUT_PULLUP);
+    pinMode(PIN_REED_SWITCH, INPUT_PULLUP);
 
     onStatus(true);
-    setDispensing(false);
-    setPumping(false);
-    setDispenseEffect(false);
-    digitalWrite(PIN_BUTTON_LED, LOW);
+    setValve(false);
+    setPump(false);
+    digitalWrite(PIN_CANDLE_LED, LOW);
   }
 
   void setupSerial() {
@@ -66,6 +70,7 @@ namespace frame {
 
   void setupTimers() {
     Timer.setInterval(onTick, FRAME_TIME, -1, 100);
+    Timer.setInterval(onBlinkCandle, BLINK_TIME_CANDLE);
 #if defined COCKTAIL_PRICE && !USE_INTERRUPT
     // Start coin pulse checking if COCKTAIL_PRICE (and therefore monetization) is set.
     Timer.setTimeout(reinterpret_cast<TimerCallback1>(onCheckCoinPulse), (uintptr_t)true, COIN_PULSE_CHECK_TIME);
@@ -96,6 +101,16 @@ namespace frame {
   }
 
   /**
+   * Displays status of machine to customers.
+   * OFF = idle, ON = ready or dispensing, blinking = counting.
+   */
+  void onBlinkCandle() {
+    candleBlink = !candleBlink;
+    bool active = valveActive || checkBalance() || (counting && candleBlink);
+    digitalWrite(PIN_CANDLE_LED, active);
+  }
+
+  /**
    * "loop" function is called every FRAME_TIME milliseconds.
    */
   void onTick() {
@@ -106,9 +121,6 @@ namespace frame {
     if (checkButton(PIN_BUTTON, state)) {
       onButton(state);
     }
-
-    bool buttonLedActive = !dispensing && checkBalance();
-    digitalWrite(PIN_BUTTON_LED, buttonLedActive);
 
     // While counting, we wait for it to timeout.
     if (counting && pulseTime + COIN_PULSE_TIMEOUT < now) {
@@ -129,13 +141,11 @@ namespace frame {
     // 'state' == HIGH -> button up
     if (state) {
       // Start dispensing if button state switches to HIGH, we're not dispensing already and have enough balance.
-      if (!dispensing && deductBalance()) {
-        setDispensing(true);
-        setPumping(true);
-        setDispenseEffect(true);
-        Timer.setTimeout(reinterpret_cast<TimerCallback1>(setPumping), (uintptr_t)false, 1000);
-        Timer.setTimeout(reinterpret_cast<TimerCallback1>(setDispensing), (uintptr_t)false, 2000);
-        Timer.setTimeout(reinterpret_cast<TimerCallback1>(setDispenseEffect), (uintptr_t)false, 3000);
+      if (!valveActive && deductBalance()) {
+        setValve(true);
+        setPump(true);
+        Timer.setTimeout(reinterpret_cast<TimerCallback1>(setPump), (uintptr_t)false, 1000);
+        Timer.setTimeout(reinterpret_cast<TimerCallback1>(setValve), (uintptr_t)false, 2000);
       }
     } else {
       // Do stuff on button down
@@ -221,8 +231,10 @@ namespace frame {
 #ifndef COCKTAIL_PRICE
     return true;
 #else
-    Serial.print(F("Balance: "));
-    Serial.println(balance);
+    Serial.print(F("Checking balance: "));
+    Serial.print(balance);
+    Serial.print(F(" / "));
+    Serial.println(COCKTAIL_PRICE);
 
     // Hopefully, this will not interfere with the interrupt increasing the balance.
     bool value = checkBalance();
@@ -236,22 +248,19 @@ namespace frame {
   // Setters
   // ---------------------------------------------------------------------------------------------------------------------------
 
-  void setDispensing(bool active) {
-    dispensing = active;
+  void setValve(bool active) {
+    valveActive = active;
     digitalWrite(PIN_VALVE, !active);   // Relays are active low
     statusBlinkTime = active ? BLINK_TIME_DISPENSING : BLINK_TIME_DEFAULT;
     Serial.print(F("Dispensing: "));
     Serial.println(active ? F("start") : F("end"));
   }
 
-  void setPumping(bool active) {
-    pumping = active;
+  void setPump(bool active) {
+    pumpActive = active;
     digitalWrite(PIN_PUMP, !active);   // Relays are active low
     Serial.print(F("Pumping: "));
     Serial.println(active ? F("start") : F("end"));
   }
 
-  void setDispenseEffect(bool active) {
-    dispenseEffect = active;
-  }
 } // frame
