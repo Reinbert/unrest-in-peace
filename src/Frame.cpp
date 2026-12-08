@@ -11,6 +11,7 @@
 
 #define USE_INTERRUPT (1)             // 1 = use interrupt, 0 = use timer
 #define USE_STATUS_LED_AS_CANDLE (1)  // For checking the candle behavior on Arduino Led ;)
+#define COIN_PULSE_SETUP_DELAY (3000) // Delay coin pulse checking
 #define COIN_PULSE_CHECK_TIME (5)     // Short checking interval while we're expecting a pulse
 #define COIN_PULSE_CHECK_TIMEOUT (30) // Longer checking timeout after we detected a pulse
 #define COIN_PULSE_TIMEOUT (200)      // Timeout after pulse was discovered
@@ -64,26 +65,25 @@ namespace frame {
     Serial.println(F("\nUnrest In Peace - Roboexotica 2026"));
   }
 
-  void setupInterrupts() {
-#if COCKTAIL_PRICE && USE_INTERRUPT
-    // Removed, because Arduino Uno doesn't have any spare interrupt pins left. (Because pins 2 & 3 are occupied by EL Escudo header.)
+  void setupCoinPulse() {
+#if COCKTAIL_PRICE
+#if USE_INTERRUPT
     attachInterrupt(digitalPinToInterrupt(PIN_COIN_PULSE), onCoinPulse, FALLING);
+#else
+    Timer.setTimeout(reinterpret_cast<TimerCallback1>(onCheckCoinPulse), (uintptr_t)true, COIN_PULSE_CHECK_TIME);
+#endif
 #endif
   }
 
   void setupTimers() {
     Timer.setInterval(onTick, FRAME_TIME, -1, 100);
     Timer.setInterval(onBlinkCandle, BLINK_TIME_CANDLE);
-#if COCKTAIL_PRICE && !USE_INTERRUPT
-    // Start coin pulse checking if COCKTAIL_PRICE (and therefore monetization) is set.
-    Timer.setTimeout(reinterpret_cast<TimerCallback1>(onCheckCoinPulse), (uintptr_t)true, COIN_PULSE_CHECK_TIME);
-#endif
   }
 
   void setup() {
     setupPins();
     setupSerial();
-    setupInterrupts();
+    setupCoinPulse();
     setupTimers();
   }
 
@@ -189,8 +189,11 @@ namespace frame {
    * Called by interrupt handler or by `onCheckCoinPulse()` when a coin pulse is detected.
    */
   void onCoinPulse() {
-    balance += COIN_PULSE_VALUE;
-    pulseTime = millis();
+    auto now = millis();
+    if (now >= COIN_PULSE_SETUP_DELAY) {
+      balance += COIN_PULSE_VALUE;
+      pulseTime = now;
+    }
   }
 
   /**
@@ -238,7 +241,6 @@ namespace frame {
    * Exchange balance for credits.
    */
   void exchangeCredits() {
-
     // Initially, customers need to pay the full price to get credits, but get more of them.
     while (deductBalance(COCKTAIL_PRICE)) {
       credits += COCKTAIL_PRICE / COCKTAIL_CREDIT_PRICE;
