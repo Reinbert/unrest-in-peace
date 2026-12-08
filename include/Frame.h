@@ -20,6 +20,8 @@ namespace frame {
   void setValve(bool active);
   void setPump(bool active);
   void setAllChannels(bool active);
+
+  void printCredits();
 } // frame
 
 #endif //COCKTAIL_FRAME_FRAME_H

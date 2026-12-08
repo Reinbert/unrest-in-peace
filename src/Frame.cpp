@@ -135,15 +135,7 @@ namespace frame {
       pulseTime = 0;
       counting = false;
       exchangeCredits();
-
-      Serial.print(F("Credits: "));
-      Serial.print(credits);
-      Serial.print(F(", Balance: "));
-      Serial.print(balance);
-      Serial.print(F(", Price: "));
-      Serial.print(COCKTAIL_CREDIT_PRICE);
-      Serial.print(F(" / "));
-      Serial.println(COCKTAIL_PRICE);
+      printCredits();
     } else if (!counting && pulseTime) {
       // Else, we check if pulseTime is set and enable counting.
       counting = true;
@@ -160,6 +152,7 @@ namespace frame {
       // Start dispensing if button state switches to HIGH, we're not dispensing already and have at least 1 credit.
       if (!valveActive && credits) {
         credits--;
+        printCredits();
         setValve(true);
         setPump(true);
         Timer.setTimeout(reinterpret_cast<TimerCallback1>(setPump), (uintptr_t)false, 1000);
@@ -273,5 +266,16 @@ namespace frame {
     digitalWrite(PIN_PUMP, !active);   // Relays are active low
     Serial.print(F("Pump: "));
     Serial.println(active ? F("start") : F("end"));
+  }
+
+  void printCredits() {
+    Serial.print(F("Credits: "));
+    Serial.print(credits);
+    Serial.print(F(", Balance: "));
+    Serial.print(balance);
+    Serial.print(F(", Price: "));
+    Serial.print(COCKTAIL_CREDIT_PRICE);
+    Serial.print(F(" / "));
+    Serial.println(COCKTAIL_PRICE);
   }
 } // frame
