@@ -10,6 +10,7 @@
 #define BLINK_TIME_CANDLE (200)       // Candle blinks during coin counting.
 
 #define USE_INTERRUPT (1)             // 1 = use interrupt, 0 = use timer
+#define USE_STATUS_LED_AS_CANDLE (1)  // For checking the candle behavior on Arduino Led ;)
 #define COIN_PULSE_CHECK_TIME (5)     // Short checking interval while we're expecting a pulse
 #define COIN_PULSE_CHECK_TIMEOUT (30) // Longer checking timeout after we detected a pulse
 #define COIN_PULSE_TIMEOUT (200)      // Timeout after pulse was discovered
@@ -99,7 +100,9 @@ namespace frame {
    */
   void onStatus(bool value) {
     digitalWrite(PIN_STATUS_LED, value);
+#if not USE_STATUS_LED_AS_CANDLE
     Timer.setTimeout(reinterpret_cast<TimerCallback1>(onStatus), (uintptr_t)(!value), statusBlinkTime);
+#endif
   }
 
   /**
@@ -110,6 +113,9 @@ namespace frame {
     candleBlink = !candleBlink;
     bool active = valveActive || credits || (counting && candleBlink);
     digitalWrite(PIN_CANDLE_LED, active);
+#if USE_STATUS_LED_AS_CANDLE
+    digitalWrite(PIN_STATUS_LED, active);
+#endif
   }
 
   /**
@@ -138,7 +144,6 @@ namespace frame {
       Serial.print(COCKTAIL_CREDIT_PRICE);
       Serial.print(F(" / "));
       Serial.println(COCKTAIL_PRICE);
-
     } else if (!counting && pulseTime) {
       // Else, we check if pulseTime is set and enable counting.
       counting = true;
