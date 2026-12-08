@@ -14,8 +14,8 @@ namespace frame {
   void onCheckCoinPulse(bool state);
   void onCoinPulse();
   bool checkButton(uint8_t pin, bool& state);
-  bool checkBalance();
-  bool deductBalance();
+  bool deductBalance(uint32_t price);
+  void exchangeCredits();
 
   void setValve(bool active);
   void setPump(bool active);

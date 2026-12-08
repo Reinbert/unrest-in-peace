@@ -24,7 +24,8 @@
 #define PIN_COIN_PULSE (2)            // A pulse occurred, if pin switches from HIGH to LOW.
 #define PIN_REED_SWITCH (3)           // Reed switch detects close state of door.
 
-#define COCKTAIL_PRICE (400)          // In cents.
+#define COCKTAIL_PRICE (400)          // The initial cents users have to pay to start the machine.
+#define COCKTAIL_CREDIT_PRICE (100)   // Price of a single credit in cent.
 #define COIN_PULSE_VALUE (10)         // Each pulse from the coin acceptor is worth that many cents.
 
 namespace frame {
@@ -33,6 +34,7 @@ namespace frame {
 
   volatile uint32_t balance = 0;     // $$$
   volatile uint32_t pulseTime = 0;   // The timestamp, the last coin impulse was received.
+  int8_t credits = 0;
   bool valveActive = false;
   bool pumpActive = false;
   bool counting = false;
@@ -62,7 +64,7 @@ namespace frame {
   }
 
   void setupInterrupts() {
-#if defined COCKTAIL_PRICE && USE_INTERRUPT
+#if COCKTAIL_PRICE && USE_INTERRUPT
     // Removed, because Arduino Uno doesn't have any spare interrupt pins left. (Because pins 2 & 3 are occupied by EL Escudo header.)
     attachInterrupt(digitalPinToInterrupt(PIN_COIN_PULSE), onCoinPulse, FALLING);
 #endif
@@ -71,7 +73,7 @@ namespace frame {
   void setupTimers() {
     Timer.setInterval(onTick, FRAME_TIME, -1, 100);
     Timer.setInterval(onBlinkCandle, BLINK_TIME_CANDLE);
-#if defined COCKTAIL_PRICE && !USE_INTERRUPT
+#if COCKTAIL_PRICE && !USE_INTERRUPT
     // Start coin pulse checking if COCKTAIL_PRICE (and therefore monetization) is set.
     Timer.setTimeout(reinterpret_cast<TimerCallback1>(onCheckCoinPulse), (uintptr_t)true, COIN_PULSE_CHECK_TIME);
 #endif
@@ -106,7 +108,7 @@ namespace frame {
    */
   void onBlinkCandle() {
     candleBlink = !candleBlink;
-    bool active = valveActive || checkBalance() || (counting && candleBlink);
+    bool active = valveActive || credits || (counting && candleBlink);
     digitalWrite(PIN_CANDLE_LED, active);
   }
 
@@ -126,6 +128,7 @@ namespace frame {
     if (counting && pulseTime + COIN_PULSE_TIMEOUT < now) {
       pulseTime = 0;
       counting = false;
+      exchangeCredits();
       // Serial.println(F("counting: false"));
     } else if (!counting && pulseTime) {
       // Else, we check if pulseTime is set and enable counting.
@@ -140,8 +143,9 @@ namespace frame {
   void onButton(bool state) {
     // 'state' == HIGH -> button up
     if (state) {
-      // Start dispensing if button state switches to HIGH, we're not dispensing already and have enough balance.
-      if (!valveActive && deductBalance()) {
+      // Start dispensing if button state switches to HIGH, we're not dispensing already and have at least 1 credit.
+      if (!valveActive && credits) {
+        credits--;
         setValve(true);
         setPump(true);
         Timer.setTimeout(reinterpret_cast<TimerCallback1>(setPump), (uintptr_t)false, 1000);
@@ -212,37 +216,37 @@ namespace frame {
   }
 
   /**
-   * Compares the balance to the cocktail price and returns true if balance is >= price.
-   * If COCKTAIL_PRICE is not set, it always returns true.
+   * Try to deduct 'price' from balance and return outcome.
    */
-  bool checkBalance() {
-#ifdef COCKTAIL_PRICE
-    return balance >= COCKTAIL_PRICE;
-#else
-    return true;
-#endif
-  }
-
-  /**
-   * If COCKTAIL_PRIZE is set, balance will be checked for required amount.
-   * Else, dispensing is always enabled.
-   */
-  bool deductBalance() {
-#ifndef COCKTAIL_PRICE
-    return true;
-#else
+  bool deductBalance(uint32_t price) {
     Serial.print(F("Checking balance: "));
     Serial.print(balance);
     Serial.print(F(" / "));
-    Serial.println(COCKTAIL_PRICE);
+    Serial.println(price);
 
     // Hopefully, this will not interfere with the interrupt increasing the balance.
-    bool value = checkBalance();
-    if (value) {
-      balance -= COCKTAIL_PRICE;
+    bool value = balance >= price;
+    if (value && price) {
+      balance -= price;
     }
     return value;
-#endif
+  }
+
+
+  /**
+   * Exchange balance for credits.
+   */
+  void exchangeCredits() {
+    // If there are credits already, deduct smaller credit price.
+    // Customers can add single credits, if they purchased a full cocktail already.
+    if (credits > 0 && deductBalance(COCKTAIL_CREDIT_PRICE)) {
+      credits++;
+    }
+
+    // Else, customers need to pay the full price to get credits, but get more of them.
+    if (deductBalance(COCKTAIL_PRICE)) {
+      credits += COCKTAIL_PRICE / COCKTAIL_CREDIT_PRICE;
+    }
   }
 
   // Setters
@@ -262,5 +266,4 @@ namespace frame {
     Serial.print(F("Pumping: "));
     Serial.println(active ? F("start") : F("end"));
   }
-
 } // frame
