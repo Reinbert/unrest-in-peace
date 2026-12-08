@@ -238,15 +238,15 @@ namespace frame {
    * Exchange balance for credits.
    */
   void exchangeCredits() {
-    // If there are credits already, deduct smaller credit price.
-    // Customers can add single credits, if they purchased a full cocktail already.
-    if (credits > 0 && deductBalance(COCKTAIL_CREDIT_PRICE)) {
-      credits++;
+
+    // Initially, customers need to pay the full price to get credits, but get more of them.
+    while (deductBalance(COCKTAIL_PRICE)) {
+      credits += COCKTAIL_PRICE / COCKTAIL_CREDIT_PRICE;
     }
 
-    // Else, customers need to pay the full price to get credits, but get more of them.
-    if (deductBalance(COCKTAIL_PRICE)) {
-      credits += COCKTAIL_PRICE / COCKTAIL_CREDIT_PRICE;
+    // If there are credits already, accept smaller credit price too.
+    while (credits > 0 && deductBalance(COCKTAIL_CREDIT_PRICE)) {
+      credits++;
     }
   }
 
