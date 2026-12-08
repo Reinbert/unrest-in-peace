@@ -3,26 +3,26 @@
 #include <Timer.h>
 #include <Wire.h>
 
-#define FRAME_TIME 20               // FPS = 1000 / FRAME_TIME
-#define BUTTON_TIMEOUT 100          // 100ms
-#define BLINK_TIME_DEFAULT 500      // 2 different blink times depending on dispensing status
-#define BLINK_TIME_DISPENSING 200
-#define COIN_PULSE_CHECK_TIME 5     // Short checking interval while we're expecting a pulse
-#define COIN_PULSE_CHECK_TIMEOUT 30 // Longer checking timeout after we detected a pulse
-#define COIN_PULSE_TIMEOUT 200      // Timeout after pulse was discovered
+#define FRAME_TIME (20)               // FPS = 1000 / FRAME_TIME
+#define BUTTON_TIMEOUT (100)          // 100ms
+#define BLINK_TIME_DEFAULT (500)      // 2 different blink times depending on dispensing status
+#define BLINK_TIME_DISPENSING (200)
 
-#define LED_STATUS 10         // El Escudo Dos LED
-#define PIN_PUMP 11           // Relays for vending
-#define PIN_VALVE 12          // -||-
-// #define PIN_WIRE_SDA (18)  // Blocked, because of I²C.
-// #define PIN_WIRE_SCL (19)  // --|| --
-#define PIN_BUTTON_LED A1     //
-#define PIN_BUTTON 17         // Button 'up' starts dispensing if there's enough money in 'balance' (or COCKTAIL_PRICE is undefined).
-#define PIN_COIN_PULSE 16     // A pulse occurred, if pin switches from HIGH to LOW,
+#define USE_INTERRUPT (1)             // 1 = use interrupt, 0 = use timer
+#define COIN_PULSE_CHECK_TIME (5)     // Short checking interval while we're expecting a pulse
+#define COIN_PULSE_CHECK_TIMEOUT (30) // Longer checking timeout after we detected a pulse
+#define COIN_PULSE_TIMEOUT (200)      // Timeout after pulse was discovered
 
-// Uncomment 'COCKTAIL_PRICE' to enable monetization.
-#define COCKTAIL_PRICE 100    // In cents.
-#define COIN_PULSE_VALUE 10   // Each pulse from the coin acceptor is worth that many cents.
+#define PIN_STATUS_LED (13)           // Also available as LED_BUILTIN
+#define PIN_PUMP (11)                 // Relays for vending
+#define PIN_VALVE (12)                // -||-
+
+#define PIN_BUTTON_LED (8)            //
+#define PIN_BUTTON (4)                // Button 'up' starts dispensing if there's enough money in 'balance' (or COCKTAIL_PRICE is undefined).
+#define PIN_COIN_PULSE (2)            // A pulse occurred, if pin switches from HIGH to LOW,
+
+#define COCKTAIL_PRICE (100)          // In cents.
+#define COIN_PULSE_VALUE (10)         // Each pulse from the coin acceptor is worth that many cents.
 
 namespace frame {
   uint32_t statusBlinkTime = BLINK_TIME_DEFAULT;
@@ -39,7 +39,7 @@ namespace frame {
   // ---------------------------------------------------------------------------------------------------------------------------
 
   void setupPins() {
-    pinMode(LED_STATUS, OUTPUT);
+    pinMode(PIN_STATUS_LED, OUTPUT);
     pinMode(PIN_PUMP, OUTPUT);
     pinMode(PIN_VALVE, OUTPUT);
     pinMode(PIN_BUTTON_LED, OUTPUT);
@@ -58,15 +58,15 @@ namespace frame {
   }
 
   void setupInterrupts() {
-#ifdef COCKTAIL_PRICE
+#if defined COCKTAIL_PRICE && USE_INTERRUPT
     // Removed, because Arduino Uno doesn't have any spare interrupt pins left. (Because pins 2 & 3 are occupied by EL Escudo header.)
-    // attachInterrupt(digitalPinToInterrupt(PIN_COIN_PULSE), onCoinPulse, FALLING);
+    attachInterrupt(digitalPinToInterrupt(PIN_COIN_PULSE), onCoinPulse, FALLING);
 #endif
   }
 
   void setupTimers() {
     Timer.setInterval(onTick, FRAME_TIME, -1, 100);
-#ifdef COCKTAIL_PRICE
+#if defined COCKTAIL_PRICE && !USE_INTERRUPT
     // Start coin pulse checking if COCKTAIL_PRICE (and therefore monetization) is set.
     Timer.setTimeout(reinterpret_cast<TimerCallback1>(onCheckCoinPulse), (uintptr_t)true, COIN_PULSE_CHECK_TIME);
 #endif
@@ -91,7 +91,7 @@ namespace frame {
    * Blink off and on for the 'statusBlinkTime'.
    */
   void onStatus(bool value) {
-    digitalWrite(LED_STATUS, value);
+    digitalWrite(PIN_STATUS_LED, value);
     Timer.setTimeout(reinterpret_cast<TimerCallback1>(onStatus), (uintptr_t)(!value), statusBlinkTime);
   }
 
@@ -99,6 +99,8 @@ namespace frame {
    * "loop" function is called every FRAME_TIME milliseconds.
    */
   void onTick() {
+    const uint32_t now = millis();
+
     // Check if a change in button state occurred and call 'onButton' with the result.
     bool state;
     if (checkButton(PIN_BUTTON, state)) {
@@ -108,19 +110,15 @@ namespace frame {
     bool buttonLedActive = !dispensing && checkBalance();
     digitalWrite(PIN_BUTTON_LED, buttonLedActive);
 
-    const uint32_t now = millis();
-
-    // While counting, we wait for the timeout
-    if (counting) {
-      if (pulseTime + COIN_PULSE_TIMEOUT < now) {
-        pulseTime = 0;
-        counting = false;
-      }
-    } else {
-      // Else, we wait for pulseTime to be set.
-      if (pulseTime) {
-        counting = true;
-      }
+    // While counting, we wait for it to timeout.
+    if (counting && pulseTime + COIN_PULSE_TIMEOUT < now) {
+      pulseTime = 0;
+      counting = false;
+      // Serial.println(F("counting: false"));
+    } else if (!counting && pulseTime) {
+      // Else, we check if pulseTime is set and enable counting.
+      counting = true;
+      // Serial.println(F("counting: true"));
     }
   }
 
@@ -146,6 +144,7 @@ namespace frame {
 
   /**
    * Checks coin pulse pin repeatedly. Param state defines whether we're expecting a signal or are in cooldown.
+   * This function is an alternative to using an interrupt.
    */
   void onCheckCoinPulse(bool state) {
     // If pin is low, we detected a coin pulse.
@@ -165,6 +164,9 @@ namespace frame {
     Timer.setTimeout(reinterpret_cast<TimerCallback1>(onCheckCoinPulse), (uintptr_t)true, COIN_PULSE_CHECK_TIME);
   }
 
+  /**
+   * Called by interrupt handler or by `onCheckCoinPulse()` when a coin pulse is detected.
+   */
   void onCoinPulse() {
     balance += COIN_PULSE_VALUE;
     pulseTime = millis();
@@ -204,10 +206,10 @@ namespace frame {
    * If COCKTAIL_PRICE is not set, it always returns true.
    */
   bool checkBalance() {
-#ifndef COCKTAIL_PRICE
-    return true;
-#else
+#ifdef COCKTAIL_PRICE
     return balance >= COCKTAIL_PRICE;
+#else
+    return true;
 #endif
   }
 
