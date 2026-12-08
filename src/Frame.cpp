@@ -21,7 +21,7 @@
 #define PIN_BUTTON (4)                // Button 'up' starts dispensing if there's enough money in 'balance' (or COCKTAIL_PRICE is undefined).
 #define PIN_COIN_PULSE (2)            // A pulse occurred, if pin switches from HIGH to LOW,
 
-#define COCKTAIL_PRICE (100)          // In cents.
+#define COCKTAIL_PRICE (400)          // In cents.
 #define COIN_PULSE_VALUE (10)         // Each pulse from the coin acceptor is worth that many cents.
 
 namespace frame {
