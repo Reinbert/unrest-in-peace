@@ -25,233 +25,231 @@
 #define COIN_PULSE_VALUE 10   // Each pulse from the coin acceptor is worth that many cents.
 
 namespace frame {
+  uint32_t statusBlinkTime = BLINK_TIME_DEFAULT;
+  uint32_t choreography = 0;
 
-    uint32_t statusBlinkTime = BLINK_TIME_DEFAULT;
-    uint32_t choreography = 0;
+  volatile uint32_t balance = 0;     // $$$
+  volatile uint32_t pulseTime = 0;   // The timestamp, the last coin impulse was received.
+  bool dispensing = false;
+  bool pumping = false;
+  bool counting = false;
+  bool dispenseEffect = false;
 
-    volatile uint32_t balance = 0;     // $$$
-    volatile uint32_t pulseTime = 0;   // The timestamp, the last coin impulse was received.
-    bool dispensing = false;
-    bool pumping = false;
-    bool counting = false;
-    bool dispenseEffect = false;
+  // Static Functions
+  // ---------------------------------------------------------------------------------------------------------------------------
 
-    // Static Functions
-    // ---------------------------------------------------------------------------------------------------------------------------
+  void setupPins() {
+    pinMode(LED_STATUS, OUTPUT);
+    pinMode(PIN_PUMP, OUTPUT);
+    pinMode(PIN_VALVE, OUTPUT);
+    pinMode(PIN_BUTTON_LED, OUTPUT);
+    pinMode(PIN_BUTTON, INPUT_PULLUP);
 
-    void setupPins() {
-      pinMode(LED_STATUS, OUTPUT);
-      pinMode(PIN_PUMP, OUTPUT);
-      pinMode(PIN_VALVE, OUTPUT);
-      pinMode(PIN_BUTTON_LED, OUTPUT);
-      pinMode(PIN_BUTTON, INPUT_PULLUP);
+    onStatus(true);
+    setDispensing(false);
+    setPumping(false);
+    setDispenseEffect(false);
+    digitalWrite(PIN_BUTTON_LED, LOW);
+  }
 
-      onStatus(true);
-      setDispensing(false);
-      setPumping(false);
-      setDispenseEffect(false);
-      digitalWrite(PIN_BUTTON_LED, LOW);
-    }
+  void setupSerial() {
+    Serial.begin(115200);
+    Serial.println(F("\nUnrest In Peace - Roboexotica 2026"));
+  }
 
-    void setupSerial() {
-      Serial.begin(115200);
-      Serial.println(F("\nUnrest In Peace - Roboexotica 2026"));
-    }
-
-    void setupInterrupts() {
+  void setupInterrupts() {
 #ifdef COCKTAIL_PRICE
-      // Removed, because Arduino Uno doesn't have any spare interrupt pins left. (Because pins 2 & 3 are occupied by EL Escudo header.)
-      // attachInterrupt(digitalPinToInterrupt(PIN_COIN_PULSE), onCoinPulse, FALLING);
+    // Removed, because Arduino Uno doesn't have any spare interrupt pins left. (Because pins 2 & 3 are occupied by EL Escudo header.)
+    // attachInterrupt(digitalPinToInterrupt(PIN_COIN_PULSE), onCoinPulse, FALLING);
 #endif
-    }
+  }
 
-    void setupTimers() {
-      Timer.setInterval(onTick, FRAME_TIME, -1, 100);
+  void setupTimers() {
+    Timer.setInterval(onTick, FRAME_TIME, -1, 100);
 #ifdef COCKTAIL_PRICE
-      // Start coin pulse checking if COCKTAIL_PRICE (and therefore monetization) is set.
-      Timer.setTimeout(reinterpret_cast<TimerCallback1>(onCheckCoinPulse), (uintptr_t) true, COIN_PULSE_CHECK_TIME);
+    // Start coin pulse checking if COCKTAIL_PRICE (and therefore monetization) is set.
+    Timer.setTimeout(reinterpret_cast<TimerCallback1>(onCheckCoinPulse), (uintptr_t)true, COIN_PULSE_CHECK_TIME);
 #endif
+  }
+
+  void setup() {
+    setupPins();
+    setupSerial();
+    setupInterrupts();
+    setupTimers();
+  }
+
+  // Forward loop to Timer, which in turn calls 'onTick' every FRAME_TIME milliseconds.
+  void loop() {
+    Timer.loop();
+  }
+
+  // Frame functions
+  // ---------------------------------------------------------------------------------------------------------------------------
+
+  /**
+   * Blink off and on for the 'statusBlinkTime'.
+   */
+  void onStatus(bool value) {
+    digitalWrite(LED_STATUS, value);
+    Timer.setTimeout(reinterpret_cast<TimerCallback1>(onStatus), (uintptr_t)(!value), statusBlinkTime);
+  }
+
+  /**
+   * "loop" function is called every FRAME_TIME milliseconds.
+   */
+  void onTick() {
+    // Check if a change in button state occurred and call 'onButton' with the result.
+    bool state;
+    if (checkButton(PIN_BUTTON, state)) {
+      onButton(state);
     }
 
-    void setup() {
-      setupPins();
-      setupSerial();
-      setupInterrupts();
-      setupTimers();
-    }
+    bool buttonLedActive = !dispensing && checkBalance();
+    digitalWrite(PIN_BUTTON_LED, buttonLedActive);
 
-    // Forward loop to Timer, which in turn calls 'onTick' every FRAME_TIME milliseconds.
-    void loop() {
-      Timer.loop();
-    }
+    const uint32_t now = millis();
 
-    // Frame functions
-    // ---------------------------------------------------------------------------------------------------------------------------
-
-    /**
-     * Blink off and on for the 'statusBlinkTime'.
-     */
-    void onStatus(bool value) {
-      digitalWrite(LED_STATUS, value);
-      Timer.setTimeout(reinterpret_cast<TimerCallback1>(onStatus), (uintptr_t) (!value), statusBlinkTime);
-    }
-
-    /**
-     * "loop" function is called every FRAME_TIME milliseconds.
-     */
-    void onTick() {
-      // Check if a change in button state occurred and call 'onButton' with the result.
-      bool state;
-      if (checkButton(PIN_BUTTON, state)) {
-        onButton(state);
+    // While counting, we wait for the timeout
+    if (counting) {
+      if (pulseTime + COIN_PULSE_TIMEOUT < now) {
+        pulseTime = 0;
+        counting = false;
       }
-
-      bool buttonLedActive = !dispensing && checkBalance();
-      digitalWrite(PIN_BUTTON_LED, buttonLedActive);
-
-      const uint32_t now = millis();
-
-      // While counting, we wait for the timeout
-      if (counting) {
-        if (pulseTime + COIN_PULSE_TIMEOUT < now) {
-          pulseTime = 0;
-          counting = false;
-        }
-      } else {
-        // Else, we wait for pulseTime to be set.
-        if (pulseTime) {
-          counting = true;
-        }
+    } else {
+      // Else, we wait for pulseTime to be set.
+      if (pulseTime) {
+        counting = true;
       }
     }
+  }
 
-    /**
-     * Button changed state to 'state'.
-     */
-    void onButton(bool state) {
-      // 'state' == HIGH -> button up
+  /**
+   * Button changed state to 'state'.
+   */
+  void onButton(bool state) {
+    // 'state' == HIGH -> button up
+    if (state) {
+      // Start dispensing if button state switches to HIGH, we're not dispensing already and have enough balance.
+      if (!dispensing && deductBalance()) {
+        setDispensing(true);
+        setPumping(true);
+        setDispenseEffect(true);
+        Timer.setTimeout(reinterpret_cast<TimerCallback1>(setPumping), (uintptr_t)false, 1000);
+        Timer.setTimeout(reinterpret_cast<TimerCallback1>(setDispensing), (uintptr_t)false, 2000);
+        Timer.setTimeout(reinterpret_cast<TimerCallback1>(setDispenseEffect), (uintptr_t)false, 3000);
+      }
+    } else {
+      // Do stuff on button down
+    }
+  }
+
+  /**
+   * Checks coin pulse pin repeatedly. Param state defines whether we're expecting a signal or are in cooldown.
+   */
+  void onCheckCoinPulse(bool state) {
+    // If pin is low, we detected a coin pulse.
+    bool value = digitalRead(PIN_COIN_PULSE);
+    if (!value) {
+      // If we're waiting for this pulse, call `onCoinPulse()` and set cooldown timeout.
       if (state) {
-        // Start dispensing if button state switches to HIGH, we're not dispensing already and have enough balance.
-        if (!dispensing && deductBalance()) {
-          setDispensing(true);
-          setPumping(true);
-          setDispenseEffect(true);
-          Timer.setTimeout(reinterpret_cast<TimerCallback1>(setPumping), (uintptr_t) false, 1000);
-          Timer.setTimeout(reinterpret_cast<TimerCallback1>(setDispensing), (uintptr_t) false, 2000);
-          Timer.setTimeout(reinterpret_cast<TimerCallback1>(setDispenseEffect), (uintptr_t) false, 3000);
-        }
-      } else {
-        // Do stuff on button down
+        onCoinPulse();
+        Timer.setTimeout(reinterpret_cast<TimerCallback1>(onCheckCoinPulse), (uintptr_t)false, COIN_PULSE_CHECK_TIMEOUT);
+        return;
       }
+      // Else, the pin is low, but we're not waiting for it -> We need to adjust the timing.
+      // Either by setting the coin acceptor's speed setting to FAST, or by increasing the cooldown period.
+      Serial.println(F("Timing error! After the cool down period, the coin pulse pin is still LOW. Adjust COIN_PULSE_CHECK_TIMEOUT."));
+    }
+    // Check pin again after COIN_PULSE_CHECK_TIME.
+    Timer.setTimeout(reinterpret_cast<TimerCallback1>(onCheckCoinPulse), (uintptr_t)true, COIN_PULSE_CHECK_TIME);
+  }
+
+  void onCoinPulse() {
+    balance += COIN_PULSE_VALUE;
+    pulseTime = millis();
+  }
+
+  /**
+   * Checks if the 'pin' changed state and returns 'true' in that case.
+   * 'state' will hold the new pin state, but only if a change has been detected.
+   */
+  bool checkButton(uint8_t pin, bool& state) {
+    // Store static button properties.
+    static uint32_t buttonTimeout = 0;
+    static bool buttonState = HIGH;
+
+    uint32_t now = millis();
+
+    // If button is still on timeout, return "no change" (false).
+    if (buttonTimeout > now) {
+      return false;
     }
 
-    /**
-     * Checks coin pulse pin repeatedly. Param state defines whether we're expecting a signal or are in cooldown.
-     */
-    void onCheckCoinPulse(bool state) {
-      // If pin is low, we detected a coin pulse.
-      bool value = digitalRead(PIN_COIN_PULSE);
-      if (!value) {
-        // If we're waiting for this pulse, call `onCoinPulse()` and set cooldown timeout.
-        if (state) {
-          onCoinPulse();
-          Timer.setTimeout(reinterpret_cast<TimerCallback1>(onCheckCoinPulse), (uintptr_t) false, COIN_PULSE_CHECK_TIMEOUT);
-          return;
-        }
-        // Else, the pin is low, but we're not waiting for it -> We need to adjust the timing.
-        // Either by setting the coin acceptor's speed setting to FAST, or by increasing the cooldown period.
-        Serial.println(F("Timing error! After the cool down period, the coin pulse pin is still LOW. Adjust COIN_PULSE_CHECK_TIMEOUT."));
-      }
-      // Check pin again after COIN_PULSE_CHECK_TIME.
-      Timer.setTimeout(reinterpret_cast<TimerCallback1>(onCheckCoinPulse), (uintptr_t) true, COIN_PULSE_CHECK_TIME);
+    state = digitalRead(pin);
+
+    // If there is no change, return false.
+    if (state == buttonState) {
+      return false;
     }
 
-    void onCoinPulse() {
-      balance += COIN_PULSE_VALUE;
-      pulseTime = millis();
-    }
+    // Button state has changed. Store the new button state and set a timeout.
+    buttonState = state;
+    buttonTimeout = now + BUTTON_TIMEOUT;
+    return true;
+  }
 
-    /**
-     * Checks if the 'pin' changed state and returns 'true' in that case.
-     * 'state' will hold the new pin state, but only if a change has been detected.
-     */
-    bool checkButton(uint8_t pin, bool &state) {
-
-      // Store static button properties.
-      static uint32_t buttonTimeout = 0;
-      static bool buttonState = HIGH;
-
-      uint32_t now = millis();
-
-      // If button is still on timeout, return "no change" (false).
-      if (buttonTimeout > now) {
-        return false;
-      }
-
-      state = digitalRead(pin);
-
-      // If there is no change, return false.
-      if (state == buttonState) {
-        return false;
-      }
-
-      // Button state has changed. Store the new button state and set a timeout.
-      buttonState = state;
-      buttonTimeout = now + BUTTON_TIMEOUT;
-      return true;
-    }
-
-    /**
-     * Compares the balance to the cocktail price and returns true if balance is >= price.
-     * If COCKTAIL_PRICE is not set, it always returns true.
-     */
-    bool checkBalance() {
+  /**
+   * Compares the balance to the cocktail price and returns true if balance is >= price.
+   * If COCKTAIL_PRICE is not set, it always returns true.
+   */
+  bool checkBalance() {
 #ifndef COCKTAIL_PRICE
-      return true;
+    return true;
 #else
-      return balance >= COCKTAIL_PRICE;
+    return balance >= COCKTAIL_PRICE;
 #endif
-    }
+  }
 
-    /**
-     * If COCKTAIL_PRIZE is set, balance will be checked for required amount.
-     * Else, dispensing is always enabled.
-     */
-    bool deductBalance() {
+  /**
+   * If COCKTAIL_PRIZE is set, balance will be checked for required amount.
+   * Else, dispensing is always enabled.
+   */
+  bool deductBalance() {
 #ifndef COCKTAIL_PRICE
-      return true;
+    return true;
 #else
-      Serial.print(F("Balance: "));
-      Serial.println(balance);
+    Serial.print(F("Balance: "));
+    Serial.println(balance);
 
-      // Hopefully, this will not interfere with the interrupt increasing the balance.
-      bool value = checkBalance();
-      if (value) {
-        balance -= COCKTAIL_PRICE;
-      }
-      return value;
+    // Hopefully, this will not interfere with the interrupt increasing the balance.
+    bool value = checkBalance();
+    if (value) {
+      balance -= COCKTAIL_PRICE;
+    }
+    return value;
 #endif
-    }
+  }
 
-    // Setters
-    // ---------------------------------------------------------------------------------------------------------------------------
+  // Setters
+  // ---------------------------------------------------------------------------------------------------------------------------
 
-    void setDispensing(bool active) {
-      dispensing = active;
-      digitalWrite(PIN_VALVE, !active);   // Relays are active low
-      statusBlinkTime = active ? BLINK_TIME_DISPENSING : BLINK_TIME_DEFAULT;
-      Serial.print(F("Dispensing: "));
-      Serial.println(active ? F("start") : F("end"));
-    }
+  void setDispensing(bool active) {
+    dispensing = active;
+    digitalWrite(PIN_VALVE, !active);   // Relays are active low
+    statusBlinkTime = active ? BLINK_TIME_DISPENSING : BLINK_TIME_DEFAULT;
+    Serial.print(F("Dispensing: "));
+    Serial.println(active ? F("start") : F("end"));
+  }
 
-    void setPumping(bool active) {
-      pumping = active;
-      digitalWrite(PIN_PUMP, !active);   // Relays are active low
-      Serial.print(F("Pumping: "));
-      Serial.println(active ? F("start") : F("end"));
-    }
+  void setPumping(bool active) {
+    pumping = active;
+    digitalWrite(PIN_PUMP, !active);   // Relays are active low
+    Serial.print(F("Pumping: "));
+    Serial.println(active ? F("start") : F("end"));
+  }
 
-    void setDispenseEffect(bool active) {
-      dispenseEffect = active;
-    }
+  void setDispenseEffect(bool active) {
+    dispenseEffect = active;
+  }
 } // frame
