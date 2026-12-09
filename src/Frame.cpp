@@ -20,16 +20,16 @@
 #define COIN_PULSE_CHECK_TIMEOUT (30) // Longer checking timeout after we detected a pulse
 #define COIN_PULSE_TIMEOUT (200)      // Timeout after pulse was discovered
 
+#define PIN_PUMP (9)                  // Relays for vending
+#define PIN_VALVE (10)                // -||-
+#define PIN_MAGLOCK (11)              // -||-
+#define PIN_CANDLE_LED (12)            // Displays status of machine to customers. OFF = idle, ON = ready, blinking = counting.
 #define PIN_STATUS_LED (13)           // Also available as LED_BUILTIN
-#define PIN_PUMP (11)                 // Relays for vending
-#define PIN_VALVE (12)                // -||-
-#define PIN_MAGLOCK (10)              // -||-
-#define PIN_CANDLE_LED (8)            // Displays status of machine to customers. OFF = idle, ON = ready, blinking = counting.
 
 #define PIN_BUTTON (4)                // Button 'up' starts dispensing if there's enough credit.
 #define PIN_PANIC_BUTTON (5)          // Button 'down' stops everything immediately.
 #define PIN_COIN_PULSE (2)            // A pulse occurred, if pin switches from HIGH to LOW.
-#define PIN_REED_SWITCH (3)           // Reed switch detects close state of door.
+#define PIN_REED_SWITCH (6)           // Reed switch detects close state of door.
 
 #define COCKTAIL_PRICE (400)          // The initial cents users have to pay to start the machine.
 #define COCKTAIL_CREDIT_PRICE (100)   // Price of a single credit in cent.
