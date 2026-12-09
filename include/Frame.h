@@ -11,6 +11,7 @@ namespace frame {
   void onBlinkCandle();
   void onTick();
   void onButton(bool state);
+  void onPanicButton(bool state);
   void onCheckCoinPulse(bool state);
   void onCoinPulse();
   bool checkButton(uint8_t pin, bool& state);

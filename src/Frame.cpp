@@ -22,7 +22,8 @@
 #define PIN_MAGLOCK (10)              // -||-
 #define PIN_CANDLE_LED (8)            // Displays status of machine to customers. OFF = idle, ON = ready, blinking = counting.
 
-#define PIN_BUTTON (4)                // Button 'up' starts dispensing if there's enough money in 'balance' (or COCKTAIL_PRICE is undefined).
+#define PIN_BUTTON (4)                // Button 'up' starts dispensing if there's enough credit.
+#define PIN_PANIC_BUTTON (5)          // Button 'down' stops everything immediately.
 #define PIN_COIN_PULSE (2)            // A pulse occurred, if pin switches from HIGH to LOW.
 #define PIN_REED_SWITCH (3)           // Reed switch detects close state of door.
 
@@ -41,6 +42,7 @@ namespace frame {
   int8_t credits = 0;
   bool valveActive = false;
   bool pumpActive = false;
+  bool panicActive = false;
   bool counting = false;
   bool candleBlink = false;
 
@@ -58,6 +60,7 @@ namespace frame {
     pinMode(PIN_MAGLOCK, OUTPUT);
     pinMode(PIN_CANDLE_LED, OUTPUT);
     pinMode(PIN_BUTTON, INPUT_PULLUP);
+    pinMode(PIN_PANIC_BUTTON, INPUT_PULLUP);
     pinMode(PIN_REED_SWITCH, INPUT_PULLUP);
 
     onStatus(true);
@@ -130,8 +133,12 @@ namespace frame {
   void onTick() {
     const uint32_t now = millis();
 
-    // Check if a change in button state occurred and call 'onButton' with the result.
+    // Check if a change in button state occurred and react to it.
     bool state;
+    if (checkButton(PIN_PANIC_BUTTON, state)) {
+      onPanicButton(state);
+    }
+
     if (checkButton(PIN_BUTTON, state)) {
       onButton(state);
     }
@@ -166,6 +173,23 @@ namespace frame {
       }
     } else {
       // Do stuff on button down
+    }
+  }
+
+  /**
+   * User pressed the panic button. Shut down magnets, pumps and valve.
+   */
+  void onPanicButton(bool state) {
+    panicActive = state;
+
+    // Button down
+    if (state) {
+      Serial.println(F("Panic button released"));
+    } else {
+      setPump(false);
+      setValve(false);
+      credits = 0;
+      Serial.println(F("Panic button pressed"));
     }
   }
 
