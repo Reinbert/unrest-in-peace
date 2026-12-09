@@ -32,7 +32,9 @@
 
 namespace frame {
   uint32_t statusBlinkTime = BLINK_TIME_DEFAULT;
-  uint32_t choreography = 0;
+
+  bool buttonStates[NUM_DIGITAL_PINS] = {};
+  uint32_t buttonTimeouts[NUM_DIGITAL_PINS] = {};
 
   volatile uint32_t balance = 0;     // $$$
   volatile uint32_t pulseTime = 0;   // The timestamp, the last coin impulse was received.
@@ -46,6 +48,10 @@ namespace frame {
   // ---------------------------------------------------------------------------------------------------------------------------
 
   void setupPins() {
+    for (bool & buttonState : buttonStates) {
+      buttonState = true;
+    }
+
     pinMode(PIN_STATUS_LED, OUTPUT);
     pinMode(PIN_PUMP, OUTPUT);
     pinMode(PIN_VALVE, OUTPUT);
@@ -201,27 +207,24 @@ namespace frame {
    * 'state' will hold the new pin state, but only if a change has been detected.
    */
   bool checkButton(uint8_t pin, bool& state) {
-    // Store static button properties.
-    static uint32_t buttonTimeout = 0;
-    static bool buttonState = HIGH;
 
     uint32_t now = millis();
 
     // If button is still on timeout, return "no change" (false).
-    if (buttonTimeout > now) {
+    if (buttonTimeouts[pin] > now) {
       return false;
     }
 
     state = digitalRead(pin);
 
     // If there is no change, return false.
-    if (state == buttonState) {
+    if (state == buttonStates[pin]) {
       return false;
     }
 
     // Button state has changed. Store the new button state and set a timeout.
-    buttonState = state;
-    buttonTimeout = now + BUTTON_TIMEOUT;
+    buttonStates[pin] = state;
+    buttonTimeouts[pin] = now + BUTTON_TIMEOUT;
     return true;
   }
 
