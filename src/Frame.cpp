@@ -15,6 +15,8 @@
 
 #define USE_INTERRUPT (1)             // 1 = use interrupt, 0 = use timer
 #define USE_STATUS_LED_AS_CANDLE (1)  // For checking the candle behavior on Arduino Led ;)
+#define IGNORE_REED_SWITCH (1)        // If reed switch is ignored, cocktail can be dispensed with open hatch.
+
 #define COIN_PULSE_SETUP_DELAY (3000) // Delay coin pulse checking
 #define COIN_PULSE_CHECK_TIME (5)     // Short checking interval while we're expecting a pulse
 #define COIN_PULSE_CHECK_TIMEOUT (30) // Longer checking timeout after we detected a pulse
@@ -174,7 +176,7 @@ namespace frame {
     if (state) {
       // Upon button release, start dispensing if:
       // We're not dispensing already, panic button isn't pressed, reed switch is closed and have at least 1 credit.
-      if (!valveActive && !panicActive && reedActive && credits) {
+      if (!valveActive && !panicActive && (IGNORE_REED_SWITCH || reedActive) && credits) {
         credits--;
         printCredits();
         setValve(true);
@@ -183,6 +185,16 @@ namespace frame {
         Timer.setTimeout(reinterpret_cast<TimerCallback1>(setPump), (uintptr_t)false, PUMP_TIME);
         Timer.setTimeout(reinterpret_cast<TimerCallback1>(setValve), (uintptr_t)false, VALVE_TIME);
         Timer.setTimeout(checkMaglock, MAGLOCK_TIME);
+      } else {
+        Serial.print(F("Start dispensing failed. Credits: "));
+        Serial.print(credits);
+        Serial.print(F(">1, Valve: "));
+        Serial.print(valveActive);
+        Serial.print(F("/0, Panic: "));
+        Serial.print(panicActive);
+        Serial.print(F("/0, Reed Switch: "));
+        Serial.print(IGNORE_REED_SWITCH || reedActive);
+        Serial.println(F("/1"));
       }
     } else {
       // Do stuff on button down
