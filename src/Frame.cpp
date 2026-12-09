@@ -9,6 +9,10 @@
 #define BLINK_TIME_DISPENSING (200)
 #define BLINK_TIME_CANDLE (200)       // Candle blinks during coin counting.
 
+#define PUMP_TIME (3000)              // Adjust amount of liquid to dispense.
+#define VALVE_TIME (PUMP_TIME + 1000) // Let valve open for a bit longer than pump.
+#define MAGLOCK_TIME (VALVE_TIME)     // Open maglock at that time.
+
 #define USE_INTERRUPT (1)             // 1 = use interrupt, 0 = use timer
 #define USE_STATUS_LED_AS_CANDLE (1)  // For checking the candle behavior on Arduino Led ;)
 #define COIN_PULSE_SETUP_DELAY (3000) // Delay coin pulse checking
@@ -170,9 +174,9 @@ namespace frame {
         setValve(true);
         setPump(true);
         setMaglock(true);
-        Timer.setTimeout(reinterpret_cast<TimerCallback1>(setPump), (uintptr_t)false, 1000);
-        Timer.setTimeout(reinterpret_cast<TimerCallback1>(setValve), (uintptr_t)false, 2000);
-        Timer.setTimeout(checkMaglock, 2000);
+        Timer.setTimeout(reinterpret_cast<TimerCallback1>(setPump), (uintptr_t)false, PUMP_TIME);
+        Timer.setTimeout(reinterpret_cast<TimerCallback1>(setValve), (uintptr_t)false, VALVE_TIME);
+        Timer.setTimeout(checkMaglock, MAGLOCK_TIME);
       }
     } else {
       // Do stuff on button down
