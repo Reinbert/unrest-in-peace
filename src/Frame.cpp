@@ -156,6 +156,8 @@ namespace frame {
 
     if (checkButton(PIN_REED_SWITCH, state)) {
       reedActive = !state;  // Active low.
+      Serial.print(F("Hatch: "));
+      Serial.println(reedActive ? F("closed") : F("open"));
     }
 
     // While counting, we wait for it to timeout.
