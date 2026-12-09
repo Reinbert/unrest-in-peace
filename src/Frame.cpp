@@ -179,7 +179,7 @@ namespace frame {
     if (state) {
       // Upon button release, start dispensing if:
       // We're not dispensing already, panic button isn't pressed, reed switch is closed and have at least 1 credit.
-      if (!valveActive && !panicActive && (IGNORE_REED_SWITCH || reedActive) && credits) {
+      if (!valveActive && !panicActive && (IGNORE_REED_SWITCH || reedActive || maglockActive) && credits) {
         credits--;
         printCredits();
         setValve(true);
