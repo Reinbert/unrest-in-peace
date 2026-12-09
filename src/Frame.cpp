@@ -218,6 +218,7 @@ namespace frame {
       setValve(false);
       setMaglock(false);
       credits = 0;
+      balance = 0;
       Serial.println(F("Panic button pressed"));
     }
   }
