@@ -210,7 +210,7 @@ namespace frame {
    * User pressed the panic button. Shut down magnets, pumps and valve.
    */
   void onPanicButton(bool state) {
-    panicActive = state;
+    panicActive = !state; // Active low
 
     // Button down
     if (state) {
