@@ -3,6 +3,10 @@
 #include <Timer.h>
 #include <Wire.h>
 
+#define USE_INTERRUPT (1)             // 1 = use interrupt, 0 = use timer
+#define USE_STATUS_LED_AS_CANDLE (1)  // For checking the candle behavior on Arduino Led ;)
+#define IGNORE_REED_SWITCH (1)        // If reed switch is ignored, cocktail can be dispensed with open hatch.
+
 #define FRAME_TIME (20)               // FPS = 1000 / FRAME_TIME
 #define BUTTON_TIMEOUT (100)          // 100ms
 #define BLINK_TIME_DEFAULT (500)      // 2 different blink times depending on dispensing status
@@ -13,14 +17,14 @@
 #define VALVE_TIME (PUMP_TIME + 1000) // Let valve open for a bit longer than pump.
 #define MAGLOCK_TIME (VALVE_TIME)     // Open maglock at that time.
 
-#define USE_INTERRUPT (1)             // 1 = use interrupt, 0 = use timer
-#define USE_STATUS_LED_AS_CANDLE (1)  // For checking the candle behavior on Arduino Led ;)
-#define IGNORE_REED_SWITCH (1)        // If reed switch is ignored, cocktail can be dispensed with open hatch.
-
 #define COIN_PULSE_SETUP_DELAY (3000) // Delay coin pulse checking
 #define COIN_PULSE_CHECK_TIME (5)     // Short checking interval while we're expecting a pulse
 #define COIN_PULSE_CHECK_TIMEOUT (30) // Longer checking timeout after we detected a pulse
 #define COIN_PULSE_TIMEOUT (200)      // Timeout after pulse was discovered
+
+#define COCKTAIL_PRICE (400)          // The initial cents users have to pay to start the machine.
+#define COCKTAIL_CREDIT_PRICE (100)   // Price of a single credit in cent.
+#define COIN_PULSE_VALUE (10)         // Each pulse from the coin acceptor is worth that many cents.
 
 #define PIN_PUMP (9)                  // Relays for vending
 #define PIN_VALVE (10)                // -||-
@@ -28,14 +32,12 @@
 #define PIN_CANDLE_LED (12)            // Displays status of machine to customers. OFF = idle, ON = ready, blinking = counting.
 #define PIN_STATUS_LED (13)           // Also available as LED_BUILTIN
 
+#define PIN_COIN_PULSE (2)            // A pulse occurred, if pin switches from HIGH to LOW.
 #define PIN_BUTTON (4)                // Button 'up' starts dispensing if there's enough credit.
 #define PIN_PANIC_BUTTON (5)          // Button 'down' stops everything immediately.
-#define PIN_COIN_PULSE (2)            // A pulse occurred, if pin switches from HIGH to LOW.
 #define PIN_REED_SWITCH (6)           // Reed switch detects close state of door.
 
-#define COCKTAIL_PRICE (400)          // The initial cents users have to pay to start the machine.
-#define COCKTAIL_CREDIT_PRICE (100)   // Price of a single credit in cent.
-#define COIN_PULSE_VALUE (10)         // Each pulse from the coin acceptor is worth that many cents.
+
 
 namespace frame {
   uint32_t statusBlinkTime = BLINK_TIME_DEFAULT;
