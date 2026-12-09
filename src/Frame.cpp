@@ -48,6 +48,7 @@ namespace frame {
   bool pumpActive = false;
   bool maglockActive = false;
   bool panicActive = false;
+  bool reedActive = false;
   bool counting = false;
   bool candleBlink = false;
 
@@ -55,7 +56,7 @@ namespace frame {
   // ---------------------------------------------------------------------------------------------------------------------------
 
   void setupPins() {
-    for (bool & buttonState : buttonStates) {
+    for (bool& buttonState : buttonStates) {
       buttonState = true;
     }
 
@@ -125,7 +126,7 @@ namespace frame {
    */
   void onBlinkCandle() {
     candleBlink = !candleBlink;
-    bool active = valveActive || credits || (counting && candleBlink);
+    bool active = !panicActive && (valveActive || credits || (counting && candleBlink));
     digitalWrite(PIN_CANDLE_LED, active);
 #if USE_STATUS_LED_AS_CANDLE
     digitalWrite(PIN_STATUS_LED, active);
@@ -148,6 +149,10 @@ namespace frame {
       onButton(state);
     }
 
+    if (checkButton(PIN_REED_SWITCH, state)) {
+      reedActive = state;
+    }
+
     // While counting, we wait for it to timeout.
     if (counting && pulseTime + COIN_PULSE_TIMEOUT < now) {
       pulseTime = 0;
@@ -167,8 +172,9 @@ namespace frame {
   void onButton(bool state) {
     // 'state' == HIGH -> button up
     if (state) {
-      // Start dispensing if button state switches to HIGH, we're not dispensing already and have at least 1 credit.
-      if (!valveActive && credits) {
+      // Upon button release, start dispensing if:
+      // We're not dispensing already, panic button isn't pressed, reed switch is closed and have at least 1 credit.
+      if (!valveActive && !panicActive && reedActive && credits) {
         credits--;
         printCredits();
         setValve(true);
