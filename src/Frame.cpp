@@ -26,17 +26,18 @@
 #define COCKTAIL_CREDIT_PRICE (100)   // Price of a single credit in cent.
 #define COIN_PULSE_VALUE (10)         // Each pulse from the coin acceptor is worth that many cents.
 
-#define PIN_PUMP (9)                  // Relays for vending
-#define PIN_VALVE (10)                // -||-
-#define PIN_MAGLOCK (11)              // -||-
-#define PIN_CANDLE_LED (12)            // Displays status of machine to customers. OFF = idle, ON = ready, blinking = counting.
+// Output pins
+#define PIN_PUMP (5)                  // Relays for vending
+#define PIN_VALVE (6)                 // -||-
+#define PIN_MAGLOCK (7)               // -||-
+#define PIN_CANDLE_LED (12)           // Displays status of machine to customers. OFF = idle, ON = ready, blinking = counting.
 #define PIN_STATUS_LED (13)           // Also available as LED_BUILTIN
 
+// Input pins
 #define PIN_COIN_PULSE (2)            // A pulse occurred, if pin switches from HIGH to LOW.
 #define PIN_BUTTON (4)                // Button 'up' starts dispensing if there's enough credit.
-#define PIN_PANIC_BUTTON (5)          // Button 'down' stops everything immediately.
-#define PIN_REED_SWITCH (6)           // Reed switch detects close state of door.
-
+#define PIN_PANIC_BUTTON (10)         // Button 'down' stops everything immediately.
+#define PIN_REED_SWITCH (11)          // Reed switch detects close state of door.
 
 
 namespace frame {
