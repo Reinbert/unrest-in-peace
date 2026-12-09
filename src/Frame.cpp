@@ -5,7 +5,7 @@
 
 #define USE_INTERRUPT (1)             // 1 = use interrupt, 0 = use timer
 #define USE_STATUS_LED_AS_CANDLE (1)  // For checking the candle behavior on Arduino Led ;)
-#define IGNORE_REED_SWITCH (1)        // If reed switch is ignored, cocktail can be dispensed with open hatch.
+#define IGNORE_REED_SWITCH (0)        // If reed switch is ignored, cocktail can be dispensed with open hatch.
 
 #define FRAME_TIME (20)               // FPS = 1000 / FRAME_TIME
 #define BUTTON_TIMEOUT (100)          // 100ms
@@ -155,7 +155,7 @@ namespace frame {
     }
 
     if (checkButton(PIN_REED_SWITCH, state)) {
-      reedActive = state;
+      reedActive = !state;  // Active low.
     }
 
     // While counting, we wait for it to timeout.
@@ -323,7 +323,7 @@ namespace frame {
 
   void setValve(bool active) {
     valveActive = active;
-    digitalWrite(PIN_VALVE, !active);   // Relays are active low
+    digitalWrite(PIN_VALVE, active);   // Mosfets are active high.
     statusBlinkTime = active ? BLINK_TIME_DISPENSING : BLINK_TIME_DEFAULT;
     Serial.print(F("Valve: "));
     Serial.println(active ? F("start") : F("end"));
@@ -331,14 +331,14 @@ namespace frame {
 
   void setPump(bool active) {
     pumpActive = active;
-    digitalWrite(PIN_PUMP, !active);   // Relays are active low
+    digitalWrite(PIN_PUMP, active);   // Mosfets are active high.
     Serial.print(F("Pump: "));
     Serial.println(active ? F("start") : F("end"));
   }
 
   void setMaglock(bool active) {
     maglockActive = active;
-    digitalWrite(PIN_MAGLOCK, !active);   // Relays are active low
+    digitalWrite(PIN_MAGLOCK, active);   // Mosfets are active high.
     Serial.print(F("Maglock: "));
     Serial.println(active ? F("start") : F("end"));
   }
