@@ -17,10 +17,11 @@ namespace frame {
   bool checkButton(uint8_t pin, bool& state);
   bool deductBalance(uint32_t price);
   void exchangeCredits();
+  void checkMaglock();
 
   void setValve(bool active);
   void setPump(bool active);
-  void setAllChannels(bool active);
+  void setMaglock(bool active);
 
   void printCredits();
 } // frame

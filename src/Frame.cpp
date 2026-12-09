@@ -42,6 +42,7 @@ namespace frame {
   int8_t credits = 0;
   bool valveActive = false;
   bool pumpActive = false;
+  bool maglockActive = false;
   bool panicActive = false;
   bool counting = false;
   bool candleBlink = false;
@@ -168,8 +169,10 @@ namespace frame {
         printCredits();
         setValve(true);
         setPump(true);
+        setMaglock(true);
         Timer.setTimeout(reinterpret_cast<TimerCallback1>(setPump), (uintptr_t)false, 1000);
         Timer.setTimeout(reinterpret_cast<TimerCallback1>(setValve), (uintptr_t)false, 2000);
+        Timer.setTimeout(checkMaglock, 2000);
       }
     } else {
       // Do stuff on button down
@@ -188,6 +191,7 @@ namespace frame {
     } else {
       setPump(false);
       setValve(false);
+      setMaglock(false);
       credits = 0;
       Serial.println(F("Panic button pressed"));
     }
@@ -231,7 +235,6 @@ namespace frame {
    * 'state' will hold the new pin state, but only if a change has been detected.
    */
   bool checkButton(uint8_t pin, bool& state) {
-
     uint32_t now = millis();
 
     // If button is still on timeout, return "no change" (false).
@@ -279,6 +282,16 @@ namespace frame {
     }
   }
 
+
+  /**
+  * Open maglock if user drank all the credits.
+  */
+  void checkMaglock() {
+    if (!credits) {
+      setMaglock(false);
+    }
+  }
+
   // Setters
   // ---------------------------------------------------------------------------------------------------------------------------
 
@@ -294,6 +307,13 @@ namespace frame {
     pumpActive = active;
     digitalWrite(PIN_PUMP, !active);   // Relays are active low
     Serial.print(F("Pump: "));
+    Serial.println(active ? F("start") : F("end"));
+  }
+
+  void setMaglock(bool active) {
+    maglockActive = active;
+    digitalWrite(PIN_MAGLOCK, !active);   // Relays are active low
+    Serial.print(F("Maglock: "));
     Serial.println(active ? F("start") : F("end"));
   }
 
