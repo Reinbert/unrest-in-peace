@@ -29,8 +29,12 @@ void Timer::setInterval(Timeable *timeable, ulong interval, int16_t repeat, int1
   // 'repeat' needs to be != 0 for an event to be created
   if (repeat) {
     Event *event = new Event();
+    if (!event) {
+      return;
+    }
     event->timeable = timeable;
     event->param = 0;
+    event->hasParam = false;
     event->interval = interval;
     event->time = interval + millis();
     event->counter = repeat;
@@ -40,15 +44,33 @@ void Timer::setInterval(Timeable *timeable, ulong interval, int16_t repeat, int1
 }
 
 void Timer::setInterval(TimerCallback callback, ulong interval, int16_t repeat, int16_t priority) {
-  setInterval((TimerCallback1) callback, 0, interval, repeat, priority);
+  // 'repeat' needs to be != 0 for an event to be created
+  if (repeat) {
+    Event *event = new Event();
+    if (!event) {
+      return;
+    }
+    event->callback = (TimerCallback1) callback;
+    event->param = 0;
+    event->hasParam = false;
+    event->interval = interval;
+    event->time = interval + millis();
+    event->counter = repeat;
+    event->priority = priority;
+    addEvent(event);
+  }
 }
 
 void Timer::setInterval(TimerCallback1 callback, uintptr_t param, ulong interval, int16_t repeat, int16_t priority) {
   // 'repeat' needs to be != 0 for an event to be created
   if (repeat) {
     Event *event = new Event();
+    if (!event) {
+      return;
+    }
     event->callback = callback;
     event->param = param;
+    event->hasParam = true;
     event->interval = interval;
     event->time = interval + millis();
     event->counter = repeat;
@@ -142,7 +164,7 @@ void Timer::loop() {
     event->timeable->loop();
 
   } else {
-    if (event->param >= 0) {
+    if (event->hasParam) {
       (*(event->callback))(event->param);
     } else {
       (*(TimerCallback) (event->callback))();

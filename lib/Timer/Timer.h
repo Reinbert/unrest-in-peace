@@ -20,6 +20,7 @@ struct Event {
   Timeable *timeable;
   TimerCallback1 callback;
   uintptr_t param;
+  bool hasParam;
 
   ulong interval;
   ulong time;
