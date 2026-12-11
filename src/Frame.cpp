@@ -14,7 +14,7 @@
 #define BLINK_TIME_DISPENSING (200)
 #define BLINK_TIME_CANDLE (200)       // Candle blinks during coin counting.
 
-#define PUMP_TIME (3000)              // Adjust amount of liquid to dispense.
+#define PUMP_TIME (5000)             // Adjust amount of liquid to dispense.
 #define VALVE_TIME (PUMP_TIME + 1000) // Let valve open for a bit longer than pump.
 #define MAGLOCK_TIME (VALVE_TIME)     // Open maglock at that time.
 
@@ -52,7 +52,7 @@ namespace frame {
 
   volatile uint32_t balance = 0;     // $$$
   volatile uint32_t pulseTime = 0;   // The timestamp, the last coin impulse was received.
-  int8_t credits = 0;
+  int8_t credits = 4;
   bool valveActive = false;
   bool pumpActive = false;
   bool maglockActive = false;
