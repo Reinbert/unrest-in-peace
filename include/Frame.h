@@ -23,6 +23,13 @@ namespace frame {
   void setPump(bool active);
   void setMaglock(bool active);
 
+  // Timer compatible wrappers (avoid casting function pointers with incompatible signatures).
+  void onStatusT(uintptr_t value);
+  void onCheckCoinPulseT(uintptr_t state);
+  void setValveT(uintptr_t active);
+  void setPumpT(uintptr_t active);
+  void attachCoinPulseInterrupt();
+
   void printCredits();
 } // frame
 

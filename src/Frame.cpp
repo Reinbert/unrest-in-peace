@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <Timer.h>
 #include <Wire.h>
+#include <util/atomic.h>
 
 #define USE_INTERRUPT (1)             // 1 = use interrupt, 0 = use timer.
 #define USE_STATUS_LED_AS_CANDLE (1)  // For checking the candle behavior on Arduino Led. ;)
@@ -21,6 +22,9 @@
 #define COIN_PULSE_CHECK_TIME (5)     // Short checking interval while we're expecting a pulse.
 #define COIN_PULSE_CHECK_TIMEOUT (30) // Longer checking timeout after we detected a pulse.
 #define COIN_PULSE_TIMEOUT (200)      // Timeout after pulse was discovered.
+#define COIN_PULSE_MIN_GAP (25)       // Minimum time between two valid pulses. Anything faster is noise.
+#define MAGLOCK_SETTLE_TIME (50)      // Blind out the coin pulse line while the maglock relay is switching.
+#define MAX_CREDITS (99)              // Upper clamp to prevent overflow of 'credits'.
 
 #define COCKTAIL_PRICE (400)          // The initial cents users have to pay to start the machine.
 #define COCKTAIL_CREDIT_PRICE (100)   // Price of a single credit in cent.
@@ -70,6 +74,7 @@ namespace frame {
     pinMode(PIN_VALVE, OUTPUT);
     pinMode(PIN_MAGLOCK, OUTPUT);
     pinMode(PIN_CANDLE_LED, OUTPUT);
+    pinMode(PIN_COIN_PULSE, INPUT_PULLUP);
     pinMode(PIN_BUTTON, INPUT_PULLUP);
     pinMode(PIN_PANIC_BUTTON, INPUT_PULLUP);
     pinMode(PIN_REED_SWITCH, INPUT_PULLUP);
@@ -88,9 +93,11 @@ namespace frame {
   void setupCoinPulse() {
 #if COCKTAIL_PRICE
 #if USE_INTERRUPT
-    attachInterrupt(digitalPinToInterrupt(PIN_COIN_PULSE), onCoinPulse, FALLING);
+    pinMode(PIN_COIN_PULSE, INPUT_PULLUP);
+    attachCoinPulseInterrupt();
 #else
-    Timer.setTimeout(reinterpret_cast<TimerCallback1>(onCheckCoinPulse), (uintptr_t)true, COIN_PULSE_CHECK_TIME);
+    pinMode(PIN_COIN_PULSE, INPUT_PULLUP);
+    Timer.setTimeout(onCheckCoinPulseT, (uintptr_t)true, COIN_PULSE_CHECK_TIME);
 #endif
 #endif
   }
@@ -121,7 +128,7 @@ namespace frame {
   void onStatus(bool value) {
     digitalWrite(PIN_STATUS_LED, value);
 #if not USE_STATUS_LED_AS_CANDLE
-    Timer.setTimeout(reinterpret_cast<TimerCallback1>(onStatus), (uintptr_t)(!value), statusBlinkTime);
+    Timer.setTimeout(onStatusT, (uintptr_t)(!value), statusBlinkTime);
 #endif
   }
 
@@ -160,13 +167,28 @@ namespace frame {
       Serial.println(reedActive ? F("closed") : F("open"));
     }
 
+    // Read the volatile timestamp atomically, it is written by the interrupt.
+    uint32_t lastPulse;
+    ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+      lastPulse = pulseTime;
+    }
+
     // While counting, we wait for it to timeout.
-    if (counting && pulseTime + COIN_PULSE_TIMEOUT < now) {
-      pulseTime = 0;
-      counting = false;
-      exchangeCredits();
-      printCredits();
-    } else if (!counting && pulseTime) {
+    if (counting && lastPulse + COIN_PULSE_TIMEOUT < now) {
+      // Only clear it if no new pulse arrived in the meantime, otherwise that coin would be lost.
+      bool cleared;
+      ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+        cleared = pulseTime == lastPulse;
+        if (cleared) {
+          pulseTime = 0;
+        }
+      }
+      if (cleared) {
+        counting = false;
+        exchangeCredits();
+        printCredits();
+      }
+    } else if (!counting && lastPulse) {
       // Else, we check if pulseTime is set and enable counting.
       counting = true;
       // Serial.println(F("counting: true"));
@@ -187,13 +209,13 @@ namespace frame {
         setValve(true);
         setPump(true);
         setMaglock(true);
-        Timer.setTimeout(reinterpret_cast<TimerCallback1>(setPump), (uintptr_t)false, PUMP_TIME);
-        Timer.setTimeout(reinterpret_cast<TimerCallback1>(setValve), (uintptr_t)false, VALVE_TIME);
+        Timer.setTimeout(setPumpT, (uintptr_t)false, PUMP_TIME);
+        Timer.setTimeout(setValveT, (uintptr_t)false, VALVE_TIME);
         Timer.setTimeout(checkMaglock, MAGLOCK_TIME);
       } else {
         Serial.print(F("Start dispensing failed. Credits: "));
         Serial.print(credits);
-        Serial.print(F(">1, Valve: "));
+        Serial.print(F(">0, Valve: "));
         Serial.print(valveActive);
         Serial.print(F("/0, Panic: "));
         Serial.print(panicActive);
@@ -219,8 +241,6 @@ namespace frame {
       setPump(false);
       setValve(false);
       setMaglock(false);
-      credits = 0;
-      balance = 0;
       Serial.println(F("Panic button pressed"));
     }
   }
@@ -236,7 +256,7 @@ namespace frame {
       // If we're waiting for this pulse, call `onCoinPulse()` and set cooldown timeout.
       if (state) {
         onCoinPulse();
-        Timer.setTimeout(reinterpret_cast<TimerCallback1>(onCheckCoinPulse), (uintptr_t)false, COIN_PULSE_CHECK_TIMEOUT);
+        Timer.setTimeout(onCheckCoinPulseT, (uintptr_t)false, COIN_PULSE_CHECK_TIMEOUT);
         return;
       }
       // Else, the pin is low, but we're not waiting for it -> We need to adjust the timing.
@@ -244,18 +264,34 @@ namespace frame {
       Serial.println(F("Timing error! After the cool down period, the coin pulse pin is still LOW. Adjust COIN_PULSE_CHECK_TIMEOUT."));
     }
     // Check pin again after COIN_PULSE_CHECK_TIME.
-    Timer.setTimeout(reinterpret_cast<TimerCallback1>(onCheckCoinPulse), (uintptr_t)true, COIN_PULSE_CHECK_TIME);
+    Timer.setTimeout(onCheckCoinPulseT, (uintptr_t)true, COIN_PULSE_CHECK_TIME);
   }
 
   /**
    * Called by interrupt handler or by `onCheckCoinPulse()` when a coin pulse is detected.
    */
   void onCoinPulse() {
-    auto now = millis();
-    if (now >= COIN_PULSE_SETUP_DELAY) {
-      balance += COIN_PULSE_VALUE;
-      pulseTime = now;
+    const uint32_t now = millis();
+
+    // Ignore everything during start up.
+    if (now < COIN_PULSE_SETUP_DELAY) {
+      return;
     }
+
+#if USE_INTERRUPT
+    // Read pin again. A real coin pulse holds the line low for >= 20ms. A spike is already gone again.
+    if (digitalRead(PIN_COIN_PULSE)) {
+      return;
+    }
+#endif
+
+    // Debounce: pulses arriving faster than COIN_PULSE_MIN_GAP are noise (e.g. from switching the maglock).
+    if (pulseTime && now - pulseTime < COIN_PULSE_MIN_GAP) {
+      return;
+    }
+
+    balance += COIN_PULSE_VALUE;
+    pulseTime = now;
   }
 
   /**
@@ -287,10 +323,13 @@ namespace frame {
    * Try to deduct 'price' from balance and return outcome.
    */
   bool deductBalance(uint32_t price) {
-    // Hopefully, this will not interfere with the interrupt increasing the balance.
-    bool value = balance >= price;
-    if (value && price) {
-      balance -= price;
+    // 'balance' is 32 bit and modified by the interrupt, so read-modify-write has to be atomic.
+    bool value;
+    ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+      value = balance >= price;
+      if (value && price) {
+        balance -= price;
+      }
     }
     return value;
   }
@@ -300,13 +339,18 @@ namespace frame {
    */
   void exchangeCredits() {
     // Initially, customers need to pay the full price to get credits, but get more of them.
-    while (deductBalance(COCKTAIL_PRICE)) {
+    while (credits < MAX_CREDITS && deductBalance(COCKTAIL_PRICE)) {
       credits += COCKTAIL_PRICE / COCKTAIL_CREDIT_PRICE;
     }
 
     // If there are credits already, accept smaller credit price too.
-    while (credits > 0 && deductBalance(COCKTAIL_CREDIT_PRICE)) {
+    while (credits > 0 && credits < MAX_CREDITS && deductBalance(COCKTAIL_CREDIT_PRICE)) {
       credits++;
+    }
+
+    // Never let 'credits' overflow into negative values.
+    if (credits > MAX_CREDITS) {
+      credits = MAX_CREDITS;
     }
   }
 
@@ -339,17 +383,49 @@ namespace frame {
   }
 
   void setMaglock(bool active) {
+#if USE_INTERRUPT && COCKTAIL_PRICE
+    // Switching the maglock induces noise on the coin pulse line, so ignore it while the relay settles.
+    detachInterrupt(digitalPinToInterrupt(PIN_COIN_PULSE));
+    Timer.setTimeout(attachCoinPulseInterrupt, MAGLOCK_SETTLE_TIME);
+#endif
     maglockActive = active;
     digitalWrite(PIN_MAGLOCK, active);   // Mosfets are active high.
     Serial.print(F("Maglock: "));
     Serial.println(active ? F("start") : F("end"));
   }
 
+  void attachCoinPulseInterrupt() {
+#if USE_INTERRUPT && COCKTAIL_PRICE
+    attachInterrupt(digitalPinToInterrupt(PIN_COIN_PULSE), onCoinPulse, FALLING);
+#endif
+  }
+
+  // Timer compatible wrappers.
+  void onStatusT(uintptr_t value) {
+    onStatus((bool)value);
+  }
+
+  void onCheckCoinPulseT(uintptr_t state) {
+    onCheckCoinPulse((bool)state);
+  }
+
+  void setValveT(uintptr_t active) {
+    setValve((bool)active);
+  }
+
+  void setPumpT(uintptr_t active) {
+    setPump((bool)active);
+  }
+
   void printCredits() {
     Serial.print(F("Credits: "));
     Serial.print(credits);
+    uint32_t currentBalance;
+    ATOMIC_BLOCK(ATOMIC_RESTORESTATE) {
+      currentBalance = balance;
+    }
     Serial.print(F(", Balance: "));
-    Serial.print(balance);
+    Serial.print(currentBalance);
     Serial.print(F(", Price: "));
     Serial.print(COCKTAIL_CREDIT_PRICE);
     Serial.print(F(" / "));
